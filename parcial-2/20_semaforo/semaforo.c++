@@ -96,8 +96,7 @@ void calcularDiferencia(const std::vector<Paciente>& datos) {
     salida << "\nHILO 4 ingreso: Diferencia\n";
 
     for (int i = 6; i < 8; i++) {
-        double diferencia = datos[i].cintura -
-        (datos[i].cadera);
+        double diferencia = datos[i].cintura - (datos[i].cadera);
         salida << "Paciente " << datos[i].id
         << ": Diferencia ==> " <<diferencia << "\n";
     }
@@ -117,7 +116,7 @@ int main () {
         return 1;
     }
 
-    std::vector <Paciente> paciente;
+    std::vector <Paciente> datos;
     std::string linea;
     std::getline(archivo, linea);
 
