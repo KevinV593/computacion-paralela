@@ -2,10 +2,6 @@ import threading
 import time
 
 
-
-
-
-
 class MonitorPoolConexiones: 
     def __init__ (self):
         self.disponibles = [ 1, 2, 3] #recursos disponibles
@@ -20,13 +16,14 @@ class MonitorPoolConexiones:
             conexion = self.disponibles.pop(0) # obtiene un recurso disponible 
             self.en_uso.add(conexion)
             print (
-                solicitud, "OBTIENE conexion:" ,  conexion,
+                solicitud, "- OBTIENE conexion:" ,  conexion,
                 "| Disponibles:", len(self.disponibles)
             )
             return conexion 
 
     def  liberar_conexion(self, solicitud, conexion):
             with  self.condicion:
+
                 self.en_uso.remove(conexion) #libera uno de los tres elementos, de manera ordenada 
                 self.disponibles.append(conexion)
                 print(
@@ -35,6 +32,7 @@ class MonitorPoolConexiones:
                     "| Disponibles:", len(self.disponibles)
                 )
                 self.condicion.notify() #notifica a un hilo que está esperando que hay un recurso disponible
+                
     def mostrar_estado(self):
          with self.condicion:
               print("\n============ESTADOFINAL==============")
@@ -43,18 +41,18 @@ class MonitorPoolConexiones:
 
               assert len(self.disponibles) == 3
               assert len(self.en_uso) == 0
-              assert len(self.disponibles) == {1, 2 , 3}
+              assert set(self.disponibles) == {1, 2, 3}
 
 monitor = MonitorPoolConexiones()
 
 def consultar_factura(solicitud):
-    conexion = monitor.obtener_conexion(solicitud)
+    conexion = monitor.obtener_conexion(solicitud) #SOLICITUD 1
 
     try:
-        print(solicitud, "Consultando factura en la conexion:", conexion)
+        print(solicitud, "- Consultando factura ...", conexion)
         time.sleep(2)
 
-        print(solicitud, "Factura consultada en la conexion:", conexion)
+        print(solicitud, "- Consultada terminada con exito.", conexion)
 
     finally: 
         monitor.liberar_conexion(solicitud, conexion  )
