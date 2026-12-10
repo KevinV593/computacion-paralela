@@ -1,0 +1,131 @@
+import csv
+import threading
+import time
+
+class MonitorPoolConexiones: 
+
+    def __init__ (self):
+        self.disponibles = [ 1, 2, 3, 4] # Recursos Disponibles
+        self.en_uso = set() # Recursos En Uso
+        self.condicion = threading.Condition() # Condición Para Sincronización
+
+    def obtener_conexion(self, solicitud):
+        with self.condicion: # Bloquea Acceso A Sección Crítica
+            while len(self.disponibles) == 0:
+                print(solicitud, "esta en espera de una conexion...")
+                self.condicion.wait() # Espera hasta que haya al menos un recurso disponible 
+
+            conexion = self.disponibles.pop(0) # Obtiene un recurso disponible 
+            self.en_uso.add(conexion)
+            print (
+                solicitud, "- OBTIENE conexion:" ,  conexion,
+                "| Disponibles:", len(self.disponibles)
+            )
+
+            return conexion 
+
+    def  liberar_conexion(self, solicitud, conexion):
+            with  self.condicion:
+
+                self.en_uso.remove(conexion) # Libera uno de los cuatro elementos, de manera ordenada 
+                self.disponibles.append(conexion)
+                print(
+                    solicitud, 
+                    "LIBERA conexion:" ,  conexion,
+                    "| Disponibles:", len(self.disponibles)
+                )
+                self.condicion.notify() #notifica a un hilo que está esperando que hay un recurso disponible
+                
+    def mostrar_estado(self):
+         with self.condicion:
+              print("\n============ESTADOFINAL==============")
+              print("conexiones disponibles:", self.disponibles)
+              print("conexiones en uso:", len(self.en_uso))
+
+              assert len(self.disponibles) == 4
+              assert len(self.en_uso) == 0
+              assert set(self.disponibles) == {1, 2, 3, 4}
+
+def cargar_facturas():
+    with open("roles_pago.csv", "r", encoding="utf-8") as archivo:
+        lector = csv.DictReader(archivo)
+        facturas = list(lector)
+    return facturas
+
+facturas = cargar_facturas()
+print("Facturas cargadas: ", len(facturas))
+
+if len(facturas) != 800:
+    raise ValueError("Se requieren exactamente 800 facturas.")
+
+pagos_h1 = facturas[0:100] 
+pagos_h2 = facturas[100:200]  
+pagos_h3 = facturas[200:300]
+pagos_h4 = facturas[300:400]
+pagos_h5 = facturas[400:500]
+pagos_h6 = facturas[500:600]
+pagos_h7 = facturas[600:700]
+pagos_h8 = facturas[700:800]
+
+monitor = MonitorPoolConexiones()
+
+def consultar_pago(solicitud, pagos_asignados):
+    for pago in pagos_asignados:
+        conexion = monitor.obtener_conexion(solicitud)
+        try:
+            print(
+                solicitud, 
+                  "- Consultando roles de pago:", 
+                  pago["id_empleado"], 
+                  "| Conexión: ", conexion
+                  )
+            sueldo_base = float(pago["sueldo_base"])
+            bonificacion = float(pago["bonificacion"])
+            descuento = float(pago["descuento"])
+            total_registrado = float(pago["total_registrado"])
+            
+            total_calculado = round(sueldo_base + bonificacion - descuento, 2)
+            if total_registrado == total_calculado:
+                estado = "Correcto"
+            else:
+                estado = "Incorrecto"
+            time.sleep(0.5)  # Simula el tiempo de procesamiento
+            print(
+                solicitud, 
+                "- Consulta terminada para rol de pago:", 
+                pago["id_empleado"],
+                "| Total registrado:", total_registrado, 
+                "| Total calculado:", total_calculado,
+                "| Estado:", estado
+            )
+
+        finally:
+            monitor.liberar_conexion(solicitud, conexion)
+h1 = threading.Thread(target=consultar_pago, args=("Solicitud 1", pagos_h1))
+h2 = threading.Thread(target=consultar_pago, args=("Solicitud 2", pagos_h2))
+h3 = threading.Thread(target=consultar_pago, args=("Solicitud 3", pagos_h3))
+h4 = threading.Thread(target=consultar_pago, args=("Solicitud 4", pagos_h4))
+h5 = threading.Thread(target=consultar_pago, args=("Solicitud 5", pagos_h5))
+h6 = threading.Thread(target=consultar_pago, args=("Solicitud 6", pagos_h6))
+h7 = threading.Thread(target=consultar_pago, args=("Solicitud 7", pagos_h7))
+h8 = threading.Thread(target=consultar_pago, args=("Solicitud 8", pagos_h8))
+
+h1.start()
+h2.start()
+h3.start()
+h4.start()
+h5.start()
+h6.start()
+h7.start()
+h8.start()
+
+h1.join()
+h2.join()
+h3.join()
+h4.join()
+h5.join()
+h6.join()
+h7.join()
+h8.join()
+
+monitor.mostrar_estado()
