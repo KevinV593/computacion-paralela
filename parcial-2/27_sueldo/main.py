@@ -1,14 +1,16 @@
 import csv
 import threading
 import time
+import matplotlib.pyplot as plt
 
 class MonitorPoolConexiones: 
 
     def __init__ (self):
-        self.num_conexiones = 2
+        self.num_conexiones = 4
         self.disponibles = list(range(1, self.num_conexiones + 1))
         self.en_uso = set()
         self.condicion = threading.Condition()
+
     def obtener_conexion(self, solicitud):
         with self.condicion: # Bloquea Acceso A Sección Crítica
             while len(self.disponibles) == 0:
@@ -27,7 +29,7 @@ class MonitorPoolConexiones:
     def  liberar_conexion(self, solicitud, conexion):
             with  self.condicion:
 
-                self.en_uso.remove(conexion) # Libera uno de los cuatro elementos, de manera ordenada 
+                self.en_uso.remove(conexion) # Retira la conexión del conjunto de recursos en uso 
                 self.disponibles.append(conexion)
                 print(
                     solicitud, 
@@ -38,13 +40,13 @@ class MonitorPoolConexiones:
                 
     def mostrar_estado(self):
          with self.condicion:
-            print("\n============ ESTADO FINAL ============")
-            print("conexiones disponibles:", self.disponibles)
-            print("conexiones en uso:", len(self.en_uso))
+              print("\n============ ESTADO FINAL ============")
+              print("conexiones disponibles:", self.disponibles)
+              print("conexiones en uso:", len(self.en_uso))
 
-            assert len(self.disponibles) == self.num_conexiones
-            assert len(self.en_uso) == 0
-            assert set(self.disponibles) == set(range(1, self.num_conexiones + 1))
+              assert len(self.disponibles) == self.num_conexiones
+              assert len(self.en_uso) == 0
+              assert set(self.disponibles) == set(range(1, self.num_conexiones + 1))
 
 def cargar_facturas():
     with open("roles_pago.csv", "r", encoding="utf-8") as archivo:
@@ -98,7 +100,6 @@ def consultar_pago(solicitud, pagos_asignados):
                 else:
                     estado = "Incorrecto"
                     incorrectos += 1
-                
             time.sleep(0.5)  # Simula el tiempo de procesamiento
             print(
                 solicitud, 
@@ -150,3 +151,45 @@ print("Roles correctos:", correctos)
 print("Roles incorrectos:", incorrectos)
 
 monitor.mostrar_estado()
+
+# GRÁFICAS DE RESULTADOS
+# Tiempos experimentales registrados en las pruebas del taller.
+conexiones = ['2 conexiones', '4 conexiones', '8 conexiones']
+tiempos = [200.1545597580007, 100.04263942399939, 50.0380604600119]
+
+plt.figure(figsize=(10, 6))
+barras = plt.bar(conexiones, tiempos, color=['#d99a36', '#3978ba', '#16834a'])
+
+for barra in barras:
+    altura = barra.get_height()
+    plt.text(barra.get_x() + barra.get_width() / 2,
+             altura + max(tiempos) * 0.015,
+             f'{altura:.4f} s', ha='center', fontsize=10)
+
+plt.title('Comparación de tiempos de ejecución')
+plt.xlabel('Cantidad de conexiones (8 hilos, 800 registros)')
+plt.ylabel('Tiempo de ejecución (segundos)')
+plt.grid(axis='y', linestyle='--', alpha=0.4)
+plt.ylim(0, max(tiempos) * 1.20)
+plt.tight_layout()
+plt.savefig('rendimiento_conexiones.png', dpi=300, bbox_inches='tight')
+
+# Los contadores corresponden a la ejecución actual del programa.
+plt.figure(figsize=(8, 5))
+barras = plt.bar(['Correctos', 'Incorrectos'], [correctos, incorrectos],
+                 color=['#16834a', '#c0392b'])
+for barra in barras:
+    altura = barra.get_height()
+    plt.text(barra.get_x() + barra.get_width() / 2,
+             altura + max(correctos + incorrectos, 1) * 0.015,
+             f'{altura:.0f}', ha='center', fontsize=11)
+
+plt.title('Validación de roles de pago')
+plt.xlabel('Estado de la validación')
+plt.ylabel('Número de roles de pago')
+plt.grid(axis='y', linestyle='--', alpha=0.4)
+plt.ylim(0, max(correctos + incorrectos, 1) * 1.10)
+plt.tight_layout()
+plt.savefig('validacion_roles.png', dpi=300, bbox_inches='tight')
+
+plt.show()
