@@ -5,12 +5,12 @@ import time
 class MonitorPoolConexiones: 
 
     def __init__ (self):
-        self.disponibles = [ 1, 2, 3] #recursos disponibles
-        self.en_uso = set() #recursos en  uso
-        self.condicion = threading.Condition() #condición para sincronización
+        self.disponibles = [ 1, 2, 3, 4] # Recursos Disponibles
+        self.en_uso = set() # Recursos En Uso
+        self.condicion = threading.Condition() # Condición Para Sincronización
 
     def obtener_conexion(self, solicitud):
-        with self.condicion: #bloquea el acceso a la sección crítica
+        with self.condicion: # Bloquea Acceso A Sección Crítica
             while len(self.disponibles) == 0:
                 print(solicitud, "Esperando conexion...")
                 self.condicion.wait() #espera hasta que haya un recurso disponible 
@@ -80,16 +80,22 @@ def consultar_factura(solicitud, facturas_asignadas):
             subtotal = float(factura["subtotal"])
             iva = float(factura["iva"])
             total_registrado = float(factura["total_registrado"])
+            
             total_calculado = round(subtotal + (subtotal * iva/100), 2)
-
-            time.sleep(0.5)  # Simula el tiempo de procesamiento
+            if total_registrado == total_calculado:
+                estado = "Correcto"
+            else:
+                estado = "Incorrecto"
+            time.sleep(2)  # Simula el tiempo de procesamiento
             print(
                 solicitud, 
                 "- Consulta terminada para factura:", 
                 factura["id_factura"],
                 "| Total registrado:", total_registrado, 
-                "| Total calculado:", total_calculado
+                "| Total calculado:", total_calculado,
+                "| Estado:", estado
             )
+
         finally:
             monitor.liberar_conexion(solicitud, conexion)
 h1 = threading.Thread(target=consultar_factura, args=("Solicitud 1", facturas_h1))

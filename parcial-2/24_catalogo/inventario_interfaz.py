@@ -109,7 +109,7 @@ class InterfazVentas:
         vendedores = ttk.Frame(contenido)
         vendedores.pack(fill='x', pady=10)
         opciones = list(self.productos)
-        inicial = next((op for op in opciones if self.productos[op] == 2),
+        inicial = next((op for op in opciones if self.productos[op] == 1),
                        opciones[0] if opciones else '')
         for numero in range(1, 4):
             vendedores.columnconfigure(numero - 1, weight=1)
@@ -121,14 +121,18 @@ class InterfazVentas:
             seleccion.pack(fill='x')
             ttk.Label(panel, text='Cantidad solicitada').pack(anchor='w')
             cantidad = ttk.Entry(panel, width=12)
-            cantidad.insert(0, '60')
+            cantidad.insert(0, '20')
             cantidad.pack(fill='x')
             boton = ttk.Button(panel, text='Procesar venta',
                                command=lambda n=numero: self.procesar_venta(n))
             boton.pack(fill='x', pady=5)
             estado = ttk.Label(panel, text='Disponible', wraplength=190)
             estado.pack(anchor='w')
-            self.paneles[numero] = (seleccion, cantidad, boton, estado)
+            self.paneles[numero] = (seleccion,
+                cantidad, 
+                boton, 
+                estado
+            )
             if not opciones:
                 boton.configure(state='disabled')
 
