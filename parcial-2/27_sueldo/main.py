@@ -38,7 +38,7 @@ class MonitorPoolConexiones:
                 
     def mostrar_estado(self):
          with self.condicion:
-              print("\n============ESTADOFINAL==============")
+              print("\n============ ESTADO FINAL ============")
               print("conexiones disponibles:", self.disponibles)
               print("conexiones en uso:", len(self.en_uso))
 
@@ -69,7 +69,12 @@ pagos_h8 = facturas[700:800]
 
 monitor = MonitorPoolConexiones()
 
+correctos = 0
+incorrectos = 0
+
 def consultar_pago(solicitud, pagos_asignados):
+    global correctos, incorrectos
+
     for pago in pagos_asignados:
         conexion = monitor.obtener_conexion(solicitud)
         try:
@@ -85,10 +90,15 @@ def consultar_pago(solicitud, pagos_asignados):
             total_registrado = float(pago["total_registrado"])
             
             total_calculado = round(sueldo_base + bonificacion - descuento, 2)
-            if total_registrado == total_calculado:
-                estado = "Correcto"
-            else:
-                estado = "Incorrecto"
+
+            with monitor.condicion:
+                if total_registrado == total_calculado:
+                    estado = "Correcto"
+                    correctos += 1
+                else:
+                    estado = "Incorrecto"
+                    incorrectos += 1
+                
             time.sleep(0.5)  # Simula el tiempo de procesamiento
             print(
                 solicitud, 
@@ -110,6 +120,8 @@ h6 = threading.Thread(target=consultar_pago, args=("Solicitud 6", pagos_h6))
 h7 = threading.Thread(target=consultar_pago, args=("Solicitud 7", pagos_h7))
 h8 = threading.Thread(target=consultar_pago, args=("Solicitud 8", pagos_h8))
 
+inicio = time.perf_counter()
+
 h1.start()
 h2.start()
 h3.start()
@@ -127,5 +139,14 @@ h5.join()
 h6.join()
 h7.join()
 h8.join()
+
+fin = time.perf_counter()
+
+print("Tiempo de ejecución:", fin - inicio, "segundos")
+
+print("\n============ RESULTADOS ============")
+print("Roles procesados:", correctos + incorrectos)
+print("Roles correctos:", correctos)
+print("Roles incorrectos:", incorrectos)
 
 monitor.mostrar_estado()
