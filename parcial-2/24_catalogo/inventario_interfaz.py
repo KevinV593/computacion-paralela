@@ -23,10 +23,12 @@ for id_producto, producto in inventario.items():
           'Cantidad: ', producto['cantidad'])
 
 
-def realizar_pedido(operador, id_producto, cantidad):
+def realizar_pedido(operador, id_producto, cantidad, resultado=None):
     with mutex:
         if id_producto not in inventario:
             print(operador, "- PRODUCTO NO ENCONTRADO")
+            if resultado is not None:
+                resultado["estado"] = "Producto no encontrado"
             return
 
         producto = inventario[id_producto]
@@ -38,15 +40,23 @@ def realizar_pedido(operador, id_producto, cantidad):
         time.sleep(1)
         if cantidad < 0:
             print("Cantidad solicitada es incorrecta.")
+            estado = "Cantidad incorrecta"
         elif producto ["cantidad"] >= cantidad:
             producto["cantidad"] -= cantidad
             print("VENTA APROBADA")
+            estado = "Venta aprobada"
             print("UNIDADES VENDIDAS:", cantidad)
             print("STOCK RESTANTE: ", producto["cantidad"])
         else:
             print("VENTA RECHAZADA")
+            estado = "Venta rechazada: stock insuficiente"
             print("STOCK INSUFICIENTE")
             print("STOCK RESTANTE", producto["cantidad"])
+
+        # Registrar el resultado de este pedido dentro del mutex.
+        if resultado is not None:
+            resultado["estado"] = estado
+            resultado["stock"] = producto["cantidad"]
 
 
 # INTERFAZ GRÁFICA
@@ -138,19 +148,20 @@ class InterfazVentas:
                 raise ValueError
             id_producto = self.productos[seleccion.get()]
         except (ValueError, KeyError):
-            estado.configure(text='Selecciona un producto y una cantidad positiva.')
+            estado.configure(text='Selecciona un producto y una cantidad positiva.', foreground='#b42335')
             return
 
         # La función original es el target directo de cada hilo.
+        resultado = {}
         hilo = threading.Thread(
             target=realizar_pedido,
-            args=(f'Operador {numero}', id_producto, cantidad)
+            args=(f'Operador {numero}', id_producto, cantidad, resultado)
         )
-        self.hilos[numero] = hilo
+        self.hilos[numero] = (hilo, resultado)
         boton.configure(state='disabled')
         seleccion.configure(state='disabled')
         entrada.configure(state='disabled')
-        estado.configure(text='Pedido en ejecución o esperando el mutex...')
+        estado.configure(text='Pedido en ejecución o esperando el mutex...', foreground='#2459b8')
         self.reiniciar_boton.configure(state='disabled')
         hilo.start()
 
@@ -178,11 +189,15 @@ class InterfazVentas:
         self.resumen.configure(text=f'Productos: {len(filas)} | Stock total: {total:g}')
 
     def revisar_hilos(self):
-        for numero, hilo in list(self.hilos.items()):
+        for numero, (hilo, resultado) in list(self.hilos.items()):
             if not hilo.is_alive():
                 del self.hilos[numero]
                 seleccion, entrada, boton, estado = self.paneles[numero]
-                estado.configure(text='Pedido terminado. Ver resultado en consola.')
+                mensaje = resultado.get('estado', 'Error al procesar pedido')
+                if 'stock' in resultado:
+                    mensaje += f"\nStock restante: {resultado['stock']:g}"
+                color = '#16734a' if resultado.get('estado') == 'Venta aprobada' else '#b42335'
+                estado.configure(text=mensaje, foreground=color)
                 if not self.cerrando:
                     seleccion.configure(state='readonly')
                     entrada.configure(state='normal')
@@ -202,7 +217,7 @@ class InterfazVentas:
             for i, cantidad in self.stock_inicial.items():
                 inventario[i]['cantidad'] = cantidad
         for _, _, _, estado in self.paneles.values():
-            estado.configure(text='Disponible')
+            estado.configure(text='Disponible', foreground='')
         self.actualizar_catalogo()
 
     def cerrar(self):
