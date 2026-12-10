@@ -5,10 +5,10 @@ import time
 class MonitorPoolConexiones: 
 
     def __init__ (self):
-        self.disponibles = [ 1, 2, 3, 4] # Recursos Disponibles
-        self.en_uso = set() # Recursos En Uso
-        self.condicion = threading.Condition() # Condición Para Sincronización
-
+        self.num_conexiones = 2
+        self.disponibles = list(range(1, self.num_conexiones + 1))
+        self.en_uso = set()
+        self.condicion = threading.Condition()
     def obtener_conexion(self, solicitud):
         with self.condicion: # Bloquea Acceso A Sección Crítica
             while len(self.disponibles) == 0:
@@ -38,13 +38,13 @@ class MonitorPoolConexiones:
                 
     def mostrar_estado(self):
          with self.condicion:
-              print("\n============ ESTADO FINAL ============")
-              print("conexiones disponibles:", self.disponibles)
-              print("conexiones en uso:", len(self.en_uso))
+            print("\n============ ESTADO FINAL ============")
+            print("conexiones disponibles:", self.disponibles)
+            print("conexiones en uso:", len(self.en_uso))
 
-              assert len(self.disponibles) == 4
-              assert len(self.en_uso) == 0
-              assert set(self.disponibles) == {1, 2, 3, 4}
+            assert len(self.disponibles) == self.num_conexiones
+            assert len(self.en_uso) == 0
+            assert set(self.disponibles) == set(range(1, self.num_conexiones + 1))
 
 def cargar_facturas():
     with open("roles_pago.csv", "r", encoding="utf-8") as archivo:
