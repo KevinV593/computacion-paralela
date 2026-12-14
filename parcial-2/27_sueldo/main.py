@@ -153,18 +153,19 @@ print("Roles incorrectos:", incorrectos)
 monitor.mostrar_estado()
 
 # GRÁFICAS DE RESULTADOS
-# Tiempos experimentales registrados en las pruebas del taller.
+# Mediciones del informe (2, 4 y 8 conexiones). Actualizar la lista al repetir las pruebas.
 conexiones = ['2 conexiones', '4 conexiones', '8 conexiones']
-tiempos = [200.1545597580007, 100.04263942399939, 50.0380604600119]
+tiempos = [200.155634061, 100.07934610999973, 50.08587137099994]
 
-plt.figure(figsize=(10, 6))
+plt.rcParams.update({'font.size': 12})
+plt.figure(figsize=(7, 3.8))
 barras = plt.bar(conexiones, tiempos, color=['#d99a36', '#3978ba', '#16834a'])
 
 for barra in barras:
     altura = barra.get_height()
     plt.text(barra.get_x() + barra.get_width() / 2,
              altura + max(tiempos) * 0.015,
-             f'{altura:.4f} s', ha='center', fontsize=10)
+             f'{altura:.4f} s'.replace('.', ','), ha='center', fontsize=12)
 
 plt.title('Comparación de tiempos de ejecución')
 plt.xlabel('Cantidad de conexiones (8 hilos, 800 registros)')
@@ -175,14 +176,14 @@ plt.tight_layout()
 plt.savefig('rendimiento_conexiones.png', dpi=300, bbox_inches='tight')
 
 # Los contadores corresponden a la ejecución actual del programa.
-plt.figure(figsize=(8, 5))
+plt.figure(figsize=(7, 4.3))
 barras = plt.bar(['Correctos', 'Incorrectos'], [correctos, incorrectos],
                  color=['#16834a', '#c0392b'])
 for barra in barras:
     altura = barra.get_height()
     plt.text(barra.get_x() + barra.get_width() / 2,
              altura + max(correctos + incorrectos, 1) * 0.015,
-             f'{altura:.0f}', ha='center', fontsize=11)
+             f'{altura:.0f}', ha='center', fontsize=12)
 
 plt.title('Validación de roles de pago')
 plt.xlabel('Estado de la validación')

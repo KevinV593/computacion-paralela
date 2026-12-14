@@ -1,0 +1,228 @@
+\documentclass[12pt,letterpaper]{article}
+\pdfmapfile{+lm.map}
+\pdfmapfile{+cm.map}
+\usepackage[T1]{fontenc}
+\usepackage[spanish,es-tabla]{babel}
+\usepackage[margin=1in]{geometry}
+\usepackage{lmodern,mathptmx,graphicx,setspace,fancyhdr,booktabs}
+\usepackage{tikz,listings,titlesec,microtype}
+\usetikzlibrary{arrows.meta,babel}
+\usepackage[hidelinks]{hyperref}
+\hypersetup{pdftitle={Taller: Proceso de monitores en validador de roles de pagos},
+            pdfauthor={Kevin Alexander Vaca Guaman}}
+\urlstyle{same}
+\doublespacing
+\raggedright
+\setlength{\parindent}{0.5in}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[R]{\thepage}
+\setlength{\headheight}{16pt}
+\renewcommand{\headrulewidth}{0pt}
+\setcounter{secnumdepth}{0}
+\titleformat{\section}{\centering\normalsize\bfseries}{}{0pt}{}
+\titleformat{\subsection}{\normalsize\bfseries}{}{0pt}{}
+\titlespacing{\section}{0pt}{4pt}{0pt}
+\titlespacing{\subsection}{0pt}{4pt}{0pt}
+\definecolor{azul}{HTML}{254E70}
+\definecolor{verde}{HTML}{146858}
+\lstset{language=Python,basicstyle=\ttfamily\small,
+  keywordstyle=\color{azul}\bfseries,showstringspaces=false,
+  columns=fullflexible,keepspaces=true,xleftmargin=1em,
+  aboveskip=3pt,belowskip=3pt}
+% Encabezados para figuras y tablas, con numeración automática.
+\newcommand{\rotulo}[2]{\par\noindent\textbf{#1}\par\noindent\textit{#2}\par\vspace{6pt}}
+\newcommand{\figura}[1]{\refstepcounter{figure}\rotulo{Figura \thefigure}{#1}}
+\newcommand{\tabla}[1]{\refstepcounter{table}\rotulo{Tabla \thetable}{#1}}
+\newcommand{\referencia}[1]{\par\noindent\hangindent=0.5in #1\par}
+\newcommand{\titulo}{Validación concurrente de roles de pago mediante un monitor en Python}
+% Tiempos en segundos de las tres pruebas. La compilación no ejecuta Python.
+\newcommand{\dos}{200,1556}
+\newcommand{\cuatro}{100,0793}
+\newcommand{\ocho}{50,0859}
+
+\begin{document}
+\begin{center}
+\vspace*{1in}
+\textbf{\titulo}\par
+\vspace{\baselineskip}
+Kevin Alexander Vaca Guaman\par
+Departamento de Ciencias de la Computación, Universidad de las Fuerzas Armadas ESPE\par
+Programación Paralela\par
+Jorge Daniel Beltran Ortega\par
+13 de diciembre de 2026
+\end{center}
+\newpage
+
+\section{Introducción}
+Una empresa necesita revisar los roles de pago de 800 empleados. Ocho hilos pueden repartirse el trabajo, pero solo hay cuatro conexiones para atender las consultas. Cuando dos hilos solicitan la última conexión libre, el monitor se la asigna a uno y pone al otro en espera mientras continúan las consultas en curso.
+
+El objetivo general es validar los 800 roles de pago de forma concurrente mediante un monitor en Python. Los objetivos específicos son coordinar el acceso de los ocho hilos a las cuatro conexiones, comprobar que el sueldo neto de cada empleado coincida con el total registrado y comparar el tiempo de ejecución con dos, cuatro y ocho conexiones.
+
+\section{Desarrollo}
+\subsection{Arquitectura de la solución}
+Como muestra la Figura 1, cada hilo se encarga de los mismos 100 empleados durante toda la ejecución. La conexión que usa para revisar un pago puede pasar a otro hilo en cuanto termina la consulta.
+
+\figura{Bloques de empleados asignados a los hilos y conexiones que comparten}
+{\centering\setstretch{1}
+\begin{tikzpicture}[x=1cm,y=1cm,font=\sffamily\small,
+  caja/.style={draw=azul,rounded corners=3pt,fill=azul!6,minimum height=0.65cm,inner sep=2pt},
+  flujo/.style={draw=azul,thick,-{Stealth[length=1.9mm]}},
+  par/.style={draw=verde,thick,{Stealth[length=1.5mm]}-{Stealth[length=1.5mm]}}]
+\node[caja,minimum width=15.74cm] at (0,0)
+  {\textbf{Archivo de nómina}\quad \texttt{roles\_pago.csv}\quad 800 empleados};
+\foreach \i/\inicio/\fin in {1/1/100,2/101/200,3/201/300,4/301/400,5/401/500,6/501/600,7/601/700,8/701/800}{
+  \pgfmathsetmacro{\pos}{(\i-4.5)*1.99}
+  \draw[flujo] (\pos,-.33) -- (\pos,-.87);
+  \node[caja,align=center,minimum height=.96cm,minimum width=1.81cm] at (\pos,-1.36)
+    {\textbf{Hilo \i}\\[-1pt]{\footnotesize \inicio--\fin}};
+  \draw[par] (\pos,-1.85) -- (\pos,-2.48);
+}
+\node[caja,fill=azul,text=white,minimum width=15.74cm,minimum height=.78cm] at (0,-2.88)
+  {\textbf{MonitorPoolConexiones}\quad Coordina las reservas y devoluciones con \texttt{threading.Condition}};
+\foreach \i in {1,...,4}{
+  \pgfmathsetmacro{\pos}{(\i-2.5)*3.98}
+  \draw[par] (\pos,-3.28) -- (\pos,-3.91);
+  \node[caja,draw=verde,fill=verde!7,minimum width=3.80cm] at (\pos,-4.24) {Conexión \i};
+}
+\end{tikzpicture}\par}
+\noindent\textit{Nota.} Los intervalos indican las filas del CSV, sin contar la cabecera. Las flechas dobles representan la reserva y la devolución de los recursos.
+\newpage
+
+\subsection{Datos de la nómina}
+El archivo \texttt{roles\_pago.csv} contiene 800 registros. La cabecera y las dos primeras filas muestran cómo se almacenan los datos de cada empleado.
+{\setstretch{1}
+\begin{lstlisting}[language={},basicstyle=\ttfamily\small]
+id_empleado,sueldo_base,bonificacion,descuento,total_registrado
+E001,800,100,75,825
+E002,950,150,90,1010
+\end{lstlisting}
+}
+
+\subsection{Procesamiento de los roles de pago}
+El programa lee el CSV una vez con \texttt{csv.DictReader}, comprueba que haya 800 registros y asigna 100 a cada hilo. El primero procesa de E001 a E100 y el segundo comienza en E101. El programa inicia los ocho hilos con \texttt{start()} y espera a que terminen con \texttt{join()}. Para cada pago, el hilo reserva una conexión simulada y la conserva durante la validación y la pausa de medio segundo.
+
+\subsection{Cálculo del sueldo neto}
+En cada fila, \texttt{id\_empleado} identifica al trabajador. Los campos \texttt{sueldo\_base}, \texttt{bonificacion} y \texttt{descuento} contienen los importes que intervienen en el cálculo.
+
+{\centering\vspace{4pt}
+Sueldo neto $=$ sueldo base $+$ bonificación $-$ descuento\par}\vspace{4pt}
+El hilo redondea el neto a dos decimales y lo compara con \texttt{total\_registrado}. La Tabla 1 reproduce el cálculo a mano para los cinco primeros empleados.
+
+\tabla{Prueba de escritorio con cinco roles de pago}
+{\setstretch{1.25}\noindent
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}llrrl@{}}
+\toprule
+Empleado & Base + bonificación $-$ descuento & Neto & Registrado & Estado \\
+\midrule
+E001 & $800 + 100 - 75$   & 825  & 825  & Correcto \\
+E002 & $950 + 150 - 90$   & 1010 & 1010 & Correcto \\
+E003 & $1200 + 200 - 110$ & 1290 & 1300 & Incorrecto \\
+E004 & $750 + 80 - 70$    & 760  & 760  & Correcto \\
+E005 & $1500 + 300 - 140$ & 1660 & 1700 & Incorrecto \\
+\bottomrule
+\end{tabular*}\par}\vspace{9pt}
+En E003 se registraron 1300, aunque el cálculo da 1290. El exceso es de 10. En E005, el mismo procedimiento detecta un exceso de 40. El programa clasificó ambos roles como incorrectos y los tres restantes como correctos.
+\newpage
+
+\subsection{Implementación del monitor}
+La clase \texttt{MonitorPoolConexiones} mantiene una lista de identificadores disponibles y un conjunto de identificadores en uso. Al reservar una conexión, el hilo debe comprobar que haya una libre y retirarla antes de que otro hilo pueda hacerlo. El primer método reúne ambas operaciones bajo el mismo bloqueo. En los extractos de \texttt{main.py} se omiten los mensajes de consola.
+
+{\setstretch{1.05}
+\begin{lstlisting}
+def obtener_conexion(self, solicitud):
+    with self.condicion:
+        while len(self.disponibles) == 0:
+            self.condicion.wait()
+        conexion = self.disponibles.pop(0)
+        self.en_uso.add(conexion)
+        return conexion
+\end{lstlisting}
+}
+Al salir de \texttt{with}, el hilo libera el bloqueo y conserva la conexión. Puede así calcular el neto mientras otros hilos reservan los recursos restantes. Vuelve a tomar el bloqueo para incrementar uno de los dos contadores compartidos. Cuando termina la consulta, devuelve la conexión mediante el siguiente método.
+
+{\setstretch{1.05}
+\begin{lstlisting}
+def liberar_conexion(self, solicitud, conexion):
+    with self.condicion:
+        self.en_uso.remove(conexion)
+        self.disponibles.append(conexion)
+        self.condicion.notify()
+\end{lstlisting}
+}
+Después del último \texttt{join()}, el programa comprueba que no quede ninguna conexión en uso y que la lista contenga exactamente los identificadores iniciales. Así puede detectar, por ejemplo, una lista de cuatro elementos en la que uno se haya repetido y otro se haya perdido.
+
+{\setstretch{1.05}
+\begin{lstlisting}
+def mostrar_estado(self):
+    with self.condicion:
+        assert len(self.disponibles) == self.num_conexiones
+        assert len(self.en_uso) == 0
+        assert set(self.disponibles) == set(
+            range(1, self.num_conexiones + 1))
+\end{lstlisting}
+}
+\newpage
+
+\subsection{Resultados de la validación}
+En los dos roles incorrectos de la Tabla 1, el importe registrado superaba al calculado. Al revisar los 800 empleados, aparecieron diferencias en ambos sentidos. De los 80 roles incorrectos, 42 tenían un total registrado por encima del sueldo neto y 38, por debajo. En los 720 restantes, ambos importes coincidieron.
+
+\figura{Resultado de la revisión de la nómina con cuatro conexiones}
+{\centering\includegraphics[width=0.82\linewidth]{validacion_roles.png}\par}
+
+La Figura 2 indica que uno de cada diez roles requiere revisión. Sin embargo, los dos contadores por sí solos no bastan para saber si se revisó a todos los empleados. Si se omitiera una fila y se procesara otra dos veces, la suma todavía podría ser 800.
+
+Por eso se compararon los mensajes de consulta terminada con las filas del CSV, usando el identificador de cada empleado. En las tres ejecuciones, cada identificador apareció una sola vez y su clasificación coincidió con un cálculo independiente. Incluso al cambiar el orden de las consultas, los mismos 80 empleados presentaron discrepancias.
+\newpage
+
+\subsection{Análisis del rendimiento}
+Para medir el efecto del límite de conexiones, se mantuvieron los ocho hilos, los 800 registros y la pausa de 0,5~s por consulta. Se ejecutó cada configuración una vez. El reloj \texttt{time.perf\_counter()} mide el tiempo transcurrido, incluidas las esperas (Python Software Foundation, s.\,f.-b). Se tomó la primera lectura antes de iniciar los hilos y la segunda al terminar el último \texttt{join()}.
+
+\tabla{Tiempo de validación y uso simultáneo de las conexiones}
+{\setstretch{1.18}\noindent
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}rrrr@{}}
+\toprule
+Conexiones & Máximo en uso & Tiempo ideal (s) & Tiempo medido (s) \\
+\midrule
+2 & 2 & 200 & \dos \\
+4 & 4 & 100 & \cuatro \\
+8 & 8 & 50 & \ocho \\
+\bottomrule
+\end{tabular*}\par}\vspace{9pt}
+\noindent\textit{Nota.} El tiempo ideal se obtiene al dividir los 400 segundos de pausa acumulada entre las conexiones disponibles. Supone que todas permanecen ocupadas.
+
+\figura{Duración de la validación con dos, cuatro y ocho conexiones}
+{\centering\includegraphics[width=0.80\linewidth]{rendimiento_conexiones.png}\par}
+
+La Tabla 2 y la Figura 3 muestran que la duración se redujo casi a la mitad cada vez que se duplicó la capacidad. La gráfica utiliza los tiempos de las tres pruebas, guardados en la lista \texttt{tiempos}. La lectura del CSV y la generación de las imágenes quedaron fuera de la medición.
+\newpage
+
+\subsection{Preguntas de análisis sobre el acceso a las conexiones}
+¿Qué ocurre cuando llega una quinta solicitud y las cuatro conexiones están ocupadas? La salida del programa permite seguir ese caso. Al comenzar la prueba, los hilos 1 a 4 tomaron las conexiones y los hilos 5 a 8 encontraron la lista vacía. Si el hilo 5 hubiera conservado el bloqueo mientras esperaba, los demás tampoco habrían podido entrar al monitor para devolver sus conexiones.
+
+La llamada a \texttt{wait()} resuelve ese problema. El hilo deja libre el bloqueo mientras espera y lo recupera antes de continuar. Cuando el hilo 1 terminó de revisar E001, devolvió la conexión 1 y llamó a \texttt{notify()}. El aviso permite que un hilo en espera vuelva a intentar la reserva una vez que pueda adquirir el bloqueo (Python Software Foundation, s.\,f.-a).
+
+En esa ejecución, el hilo 1 volvió a obtener la conexión 1 para revisar E002 antes de que el hilo 5 lograra reservarla. Al comprobar otra vez la lista, el hilo 5 tuvo que esperar. Este episodio explica por qué se utiliza un \texttt{while} y qué alcance tiene el aviso. Despertar a un hilo no le garantiza el siguiente turno.
+
+La exclusión mutua se garantiza porque la reserva y la devolución usan el mismo bloqueo. Al reservar, \texttt{pop(0)} extrae el primer identificador libre y \texttt{add()} lo incorpora al conjunto de ocupados. Al devolverlo, \texttt{remove()} lo retira del conjunto y \texttt{append()} lo añade al final de la lista. Ningún otro hilo puede entrar a modificar las colecciones a mitad de una transferencia.
+
+Hay otro riesgo una vez hecha la reserva. Si un importe del CSV no pudiera convertirse a número, el hilo interrumpiría la consulta. El bloque \texttt{finally} ejecutaría de todos modos la devolución. Sin un manejo adicional de la excepción, quedarían pendientes ese registro y el resto del bloque. Los demás hilos podrían seguir usando la conexión.
+\newpage
+
+\subsection{Efecto del límite de conexiones}
+Las pausas ayudan a explicar los tiempos de la Tabla 2. Cada consulta mantiene ocupada una conexión durante al menos medio segundo. Con cuatro conexiones, pueden transcurrir a la vez las pausas de cuatro consultas. Si las conexiones se mantienen ocupadas, se revisan unos ocho empleados por segundo. A ese ritmo, los 800 roles requieren unos 100 segundos, muy cerca de los \cuatro{} segundos medidos.
+
+Con ocho conexiones, cada hilo puede iniciar su siguiente consulta sin esperar a que otro devuelva un recurso. En esa prueba no se registró ninguna llamada a \texttt{wait()}. En cambio, hubo 400 llamadas con cuatro conexiones y 600 con dos. Estas cifras cuentan las veces que los hilos entraron en espera. Como muestra el caso del hilo 5, una misma solicitud puede esperar más de una vez.
+
+\section{Conclusiones}
+El monitor permitió que los ocho hilos compartieran cuatro conexiones sin asignar la misma a dos consultas simultáneas. Al reconstruir la secuencia de la prueba se comprobaron 800 reservas y 800 devoluciones. Al final estaban libres las cuatro conexiones originales. Su orden en la lista había cambiado a 4, 1, 2 y 3, algo que no afecta a la disponibilidad.
+
+La validación individual confirmó que los 720 roles correctos y los 80 incorrectos correspondían a los mismos empleados en las tres pruebas. La empresa puede centrar la revisión en esos 80 registros. La diferencia entre los importes permite detectar el problema, aunque por sí sola no revela qué dato de la nómina lo originó.
+
+Pasar de dos a ocho conexiones redujo el tiempo de \dos{} a \ocho{} segundos, cerca del 75\,\%. La mejora proviene de superponer las pausas simuladas. Con una sola medición por configuración y sin consultas a una base de datos real, el resultado describe el comportamiento de este programa.
+\newpage
+\section{Referencias}
+\referencia{Python Software Foundation. (s.\,f.-a). \textit{threading --- Thread-based parallelism}. Python documentation. \url{https://docs.python.org/3/library/threading.html}}
+\referencia{Python Software Foundation. (s.\,f.-b). \textit{time --- Time access and conversions}. Python documentation. \url{https://docs.python.org/3/library/time.html}}
+\referencia{Universidad de las Fuerzas Armadas ESPE. (s.\,f.). \textit{Taller: Monitores y gestión de recursos compartidos. Validación de roles de pago con programación concurrente en Python} [Guía de taller]. Departamento de Ciencias de la Computación.}
+\end{document}
