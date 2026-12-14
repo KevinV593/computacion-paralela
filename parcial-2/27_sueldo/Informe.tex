@@ -8,7 +8,8 @@
 \usepackage{tikz,listings,titlesec,microtype}
 \usetikzlibrary{arrows.meta,babel}
 \usepackage[hidelinks]{hyperref}
-\hypersetup{pdftitle={Taller: Proceso de monitores en validador de roles de pagos},
+\newcommand{\titulo}{Taller: Proceso de monitores en validador de roles de pagos}
+\hypersetup{pdftitle={\titulo},
             pdfauthor={Kevin Alexander Vaca Guaman}}
 \urlstyle{same}
 \doublespacing
@@ -21,7 +22,7 @@
 \renewcommand{\headrulewidth}{0pt}
 \setcounter{secnumdepth}{0}
 \titleformat{\section}{\centering\normalsize\bfseries}{}{0pt}{}
-\titleformat{\subsection}{\normalsize\bfseries}{}{0pt}{}
+\titleformat{\subsection}{\normalsize\bfseries}{}{0pt}{} 
 \titlespacing{\section}{0pt}{4pt}{0pt}
 \titlespacing{\subsection}{0pt}{4pt}{0pt}
 \definecolor{azul}{HTML}{254E70}
@@ -35,7 +36,6 @@
 \newcommand{\figura}[1]{\refstepcounter{figure}\rotulo{Figura \thefigure}{#1}}
 \newcommand{\tabla}[1]{\refstepcounter{table}\rotulo{Tabla \thetable}{#1}}
 \newcommand{\referencia}[1]{\par\noindent\hangindent=0.5in #1\par}
-\newcommand{\titulo}{Validación concurrente de roles de pago mediante un monitor en Python}
 % Tiempos en segundos de las tres pruebas. La compilación no ejecuta Python.
 \newcommand{\dos}{200,1556}
 \newcommand{\cuatro}{100,0793}
@@ -47,10 +47,14 @@
 \textbf{\titulo}\par
 \vspace{\baselineskip}
 Kevin Alexander Vaca Guaman\par
-Departamento de Ciencias de la Computación, Universidad de las Fuerzas Armadas ESPE\par
+Departamento de Ciencias de la Computación\par
+Universidad de las Fuerzas Armadas ESPE\par
 Programación Paralela\par
 Jorge Daniel Beltran Ortega\par
+NRC: 36885\par
 13 de diciembre de 2026
+\par\vspace{\baselineskip}
+\href{https://github.com/KevinV593/computacion-paralela/tree/main/parcial-2/27_sueldo}{\textcolor{azul}{\underline{Código fuente del taller en GitHub}}}
 \end{center}
 \newpage
 
@@ -126,7 +130,7 @@ En E003 se registraron 1300, aunque el cálculo da 1290. El exceso es de 10. En 
 \newpage
 
 \subsection{Implementación del monitor}
-La clase \texttt{MonitorPoolConexiones} mantiene una lista de identificadores disponibles y un conjunto de identificadores en uso. Al reservar una conexión, el hilo debe comprobar que haya una libre y retirarla antes de que otro hilo pueda hacerlo. El primer método reúne ambas operaciones bajo el mismo bloqueo. En los extractos de \texttt{main.py} se omiten los mensajes de consola.
+La clase \texttt{MonitorPoolConexiones} mantiene una lista de identificadores disponibles y un conjunto de identificadores en uso. Al reservar una conexión, el hilo debe comprobar que haya una libre y retirarla antes de que otro hilo pueda hacerlo. El primer método reúne ambas operaciones bajo el mismo bloqueo. Para facilitar la lectura, los ejemplos del informe omiten las líneas \texttt{print()} que muestran la actividad de los hilos en la consola.
 
 {\setstretch{1.05}
 \begin{lstlisting}
@@ -197,25 +201,29 @@ Conexiones & Máximo en uso & Tiempo ideal (s) & Tiempo medido (s) \\
 La Tabla 2 y la Figura 3 muestran que la duración se redujo casi a la mitad cada vez que se duplicó la capacidad. La gráfica utiliza los tiempos de las tres pruebas, guardados en la lista \texttt{tiempos}. La lectura del CSV y la generación de las imágenes quedaron fuera de la medición.
 \newpage
 
-\subsection{Preguntas de análisis sobre el acceso a las conexiones}
-¿Qué ocurre cuando llega una quinta solicitud y las cuatro conexiones están ocupadas? La salida del programa permite seguir ese caso. Al comenzar la prueba, los hilos 1 a 4 tomaron las conexiones y los hilos 5 a 8 encontraron la lista vacía. Si el hilo 5 hubiera conservado el bloqueo mientras esperaba, los demás tampoco habrían podido entrar al monitor para devolver sus conexiones.
+\subsection{Preguntas de análisis}
 
-La llamada a \texttt{wait()} resuelve ese problema. El hilo deja libre el bloqueo mientras espera y lo recupera antes de continuar. Cuando el hilo 1 terminó de revisar E001, devolvió la conexión 1 y llamó a \texttt{notify()}. El aviso permite que un hilo en espera vuelva a intentar la reserva una vez que pueda adquirir el bloqueo (Python Software Foundation, s.\,f.-a).
+\noindent\textbf{1. ¿Cómo garantiza el monitor la exclusión mutua?}\par
+La reserva y la devolución adquieren el mismo bloqueo mediante \texttt{with self.condicion}. Si dos hilos solicitan la última conexión libre, solo uno puede retirarla y marcarla como ocupada. El segundo comprueba la disponibilidad cuando adquiere el bloqueo.
 
-En esa ejecución, el hilo 1 volvió a obtener la conexión 1 para revisar E002 antes de que el hilo 5 lograra reservarla. Al comprobar otra vez la lista, el hilo 5 tuvo que esperar. Este episodio explica por qué se utiliza un \texttt{while} y qué alcance tiene el aviso. Despertar a un hilo no le garantiza el siguiente turno.
+\noindent\textbf{2. ¿Qué sucede cuando no existen conexiones disponibles?}\par
+El hilo que solicita una conexión encuentra vacía la lista de disponibles y entra en espera. Cuando despierta, el bucle \texttt{while} comprueba de nuevo la lista. Si otro hilo ya tomó la conexión liberada, vuelve a esperar.
 
-La exclusión mutua se garantiza porque la reserva y la devolución usan el mismo bloqueo. Al reservar, \texttt{pop(0)} extrae el primer identificador libre y \texttt{add()} lo incorpora al conjunto de ocupados. Al devolverlo, \texttt{remove()} lo retira del conjunto y \texttt{append()} lo añade al final de la lista. Ningún otro hilo puede entrar a modificar las colecciones a mitad de una transferencia.
+\noindent\textbf{3. ¿Cómo intervienen \texttt{pop()}, \texttt{add()}, \texttt{remove()} y \texttt{append()}?}\par
+Al reservar, \texttt{pop(0)} extrae el primer identificador de la lista de conexiones disponibles y \texttt{add()} lo incorpora al conjunto de conexiones en uso. Al devolver la conexión, \texttt{remove()} retira su identificador de ese conjunto y \texttt{append()} lo añade al final de la lista de disponibles.
 
-Hay otro riesgo una vez hecha la reserva. Si un importe del CSV no pudiera convertirse a número, el hilo interrumpiría la consulta. El bloque \texttt{finally} ejecutaría de todos modos la devolución. Sin un manejo adicional de la excepción, quedarían pendientes ese registro y el resto del bloque. Los demás hilos podrían seguir usando la conexión.
+\noindent\textbf{4. ¿Qué función cumplen \texttt{wait()} y \texttt{notify()}?}\par
+\texttt{wait()} libera el bloqueo mientras el hilo espera y lo recupera antes de continuar. Al devolver una conexión, \texttt{notify()} despierta a uno de los hilos en espera, si lo hay. Ese hilo debe adquirir el bloqueo y comprobar que la conexión siga libre (Python Software Foundation, s.\,f.-a).
 \newpage
 
-\subsection{Efecto del límite de conexiones}
-Las pausas ayudan a explicar los tiempos de la Tabla 2. Cada consulta mantiene ocupada una conexión durante al menos medio segundo. Con cuatro conexiones, pueden transcurrir a la vez las pausas de cuatro consultas. Si las conexiones se mantienen ocupadas, se revisan unos ocho empleados por segundo. A ese ritmo, los 800 roles requieren unos 100 segundos, muy cerca de los \cuatro{} segundos medidos.
+\noindent\textbf{5. ¿Por qué se utiliza \texttt{finally} para liberar una conexión?}\par
+Una vez reservada la conexión, el bloque \texttt{finally} ejecuta su devolución tanto si la validación termina correctamente como si ocurre una excepción. Por ejemplo, si un importe del CSV no se puede convertir a número, los demás hilos aún podrán utilizar esa conexión.
 
-Con ocho conexiones, cada hilo puede iniciar su siguiente consulta sin esperar a que otro devuelva un recurso. En esa prueba no se registró ninguna llamada a \texttt{wait()}. En cambio, hubo 400 llamadas con cuatro conexiones y 600 con dos. Estas cifras cuentan las veces que los hilos entraron en espera. Como muestra el caso del hilo 5, una misma solicitud puede esperar más de una vez.
+\noindent\textbf{6. ¿Cómo influye la cantidad de conexiones en el tiempo de ejecución?}\par
+Con los mismos ocho hilos y 800 registros, la validación tardó \dos{} segundos con dos conexiones, \cuatro{} con cuatro y \ocho{} con ocho (Tabla 2). Cada consulta ocupa una conexión durante una pausa de medio segundo. Al duplicar las conexiones, el programa pudo solapar el doble de pausas y el tiempo medido se redujo casi a la mitad en cada paso.
 
 \section{Conclusiones}
-El monitor permitió que los ocho hilos compartieran cuatro conexiones sin asignar la misma a dos consultas simultáneas. Al reconstruir la secuencia de la prueba se comprobaron 800 reservas y 800 devoluciones. Al final estaban libres las cuatro conexiones originales. Su orden en la lista había cambiado a 4, 1, 2 y 3, algo que no afecta a la disponibilidad.
+El monitor permitió que los ocho hilos compartieran cuatro conexiones. Cada hilo reserva una conexión para validar un rol de pago y la devuelve al terminar la consulta. Al finalizar el procesamiento, el programa verificó que las cuatro conexiones originales estaban disponibles y que ninguna seguía en uso.
 
 La validación individual confirmó que los 720 roles correctos y los 80 incorrectos correspondían a los mismos empleados en las tres pruebas. La empresa puede centrar la revisión en esos 80 registros. La diferencia entre los importes permite detectar el problema, aunque por sí sola no revela qué dato de la nómina lo originó.
 
