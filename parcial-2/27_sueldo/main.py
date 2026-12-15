@@ -6,18 +6,23 @@ import matplotlib.pyplot as plt
 class MonitorPoolConexiones: 
 
     def __init__ (self):
+        # Controla cuántos hilos pueden consultar al mismo tiempo.
         self.num_conexiones = 4
         self.disponibles = list(range(1, self.num_conexiones + 1))
         self.en_uso = set()
+        # Condición que sincroniza recursos compartidos y hilos en espera.
         self.condicion = threading.Condition()
 
     def obtener_conexion(self, solicitud):
-        with self.condicion: # Bloquea Acceso A Sección Crítica
+        # Entra a la sección crítica protegida por el monitor.
+        with self.condicion:
             while len(self.disponibles) == 0:
                 print(solicitud, "esta en espera de una conexion...")
-                self.condicion.wait() # Espera hasta que haya al menos un recurso disponible 
+                # Espera sin consumir CPU y libera el bloque temporalmente.
+                self.condicion.wait()
 
-            conexion = self.disponibles.pop(0) # Obtiene un recurso disponible 
+            # Asigna una conexión al hilo solicitante.
+            conexion = self.disponibles.pop(0)
             self.en_uso.add(conexion)
             print (
                 solicitud, "- OBTIENE conexion:" ,  conexion,
@@ -27,18 +32,21 @@ class MonitorPoolConexiones:
             return conexion 
 
     def  liberar_conexion(self, solicitud, conexion):
+            # Devuelve la conexión de forma sincronizada.
             with  self.condicion:
 
-                self.en_uso.remove(conexion) # Retira la conexión del conjunto de recursos en uso 
+                self.en_uso.remove(conexion)
                 self.disponibles.append(conexion)
                 print(
                     solicitud, 
                     "LIBERA conexion:" ,  conexion,
                     "| Disponibles:", len(self.disponibles)
                 )
-                self.condicion.notify() #notifica a un hilo que está esperando que hay un recurso disponible
+                # Despierta a un hilo que esperaba una conexión.
+                self.condicion.notify()
                 
     def mostrar_estado(self):
+         # Verifica que todas las conexiones hayan sido liberadas.
          with self.condicion:
               print("\n============ ESTADO FINAL ============")
               print("conexiones disponibles:", self.disponibles)
@@ -49,6 +57,7 @@ class MonitorPoolConexiones:
               assert set(self.disponibles) == set(range(1, self.num_conexiones + 1))
 
 def cargar_facturas():
+    # Lee los 800 roles de pago desde el archivo CSV.
     with open("roles_pago.csv", "r", encoding="utf-8") as archivo:
         lector = csv.DictReader(archivo)
         facturas = list(lector)
@@ -69,6 +78,7 @@ pagos_h6 = facturas[500:600]
 pagos_h7 = facturas[600:700]
 pagos_h8 = facturas[700:800]
 
+# Permite compartir solo cuatro conexiones entre ocho hilos.
 monitor = MonitorPoolConexiones()
 
 correctos = 0
@@ -77,7 +87,9 @@ incorrectos = 0
 def consultar_pago(solicitud, pagos_asignados):
     global correctos, incorrectos
 
+    # Procesa 100 roles asignados a este hilo.
     for pago in pagos_asignados:
+        # Espera una conexión disponible antes de procesar.
         conexion = monitor.obtener_conexion(solicitud)
         try:
             print(
@@ -93,6 +105,7 @@ def consultar_pago(solicitud, pagos_asignados):
             
             total_calculado = round(sueldo_base + bonificacion - descuento, 2)
 
+            # Protege las variables compartidas correctos e incorrectos.
             with monitor.condicion:
                 if total_registrado == total_calculado:
                     estado = "Correcto"
@@ -112,6 +125,8 @@ def consultar_pago(solicitud, pagos_asignados):
 
         finally:
             monitor.liberar_conexion(solicitud, conexion)
+
+# Cada hilo procesa un bloque de 100 roles de pago.
 h1 = threading.Thread(target=consultar_pago, args=("Solicitud 1", pagos_h1))
 h2 = threading.Thread(target=consultar_pago, args=("Solicitud 2", pagos_h2))
 h3 = threading.Thread(target=consultar_pago, args=("Solicitud 3", pagos_h3))
@@ -121,8 +136,10 @@ h6 = threading.Thread(target=consultar_pago, args=("Solicitud 6", pagos_h6))
 h7 = threading.Thread(target=consultar_pago, args=("Solicitud 7", pagos_h7))
 h8 = threading.Thread(target=consultar_pago, args=("Solicitud 8", pagos_h8))
 
+# Mide el tiempo de ejecución paralela.
 inicio = time.perf_counter()
 
+# Inicia los ocho hilos simultáneamente.
 h1.start()
 h2.start()
 h3.start()
@@ -132,6 +149,7 @@ h6.start()
 h7.start()
 h8.start()
 
+# Espera a que todos los hilos terminen.
 h1.join()
 h2.join()
 h3.join()

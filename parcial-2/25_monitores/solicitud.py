@@ -4,16 +4,23 @@ import time
 
 class MonitorPoolConexiones: 
     def __init__ (self):
-        self.disponibles = [ 1, 2, 3] #recursos disponibles
-        self.en_uso = set() #recursos en  uso
-        self.condicion = threading.Condition() #condición para sincronización
+        # Lista de recursos compartidos disponibles.
+        self.disponibles = [1, 2, 3]
+        self.en_uso = set()  # Conexiones actualmente ocupadas.
+
+        # Condition combina exclusión mutua y espera entre hilos.
+        self.condicion = threading.Condition()
+
     def obtener_conexion(self, solicitud):
-        with self.condicion: #bloquea el acceso a la sección crítica
+        # Esta sección crítica solo puede ser ejecutada por un hilo.
+        with self.condicion:
             while len(self.disponibles) == 0:
                 print(solicitud, "Esperando conexion...")
-                self.condicion.wait() #espera hasta que haya un recurso disponible 
+                # Libera el bloqueo mientras espera una conexión libre.
+                self.condicion.wait()
 
-            conexion = self.disponibles.pop(0) # obtiene un recurso disponible 
+            # Asigna una conexión al hilo solicitante.
+            conexion = self.disponibles.pop(0)
             self.en_uso.add(conexion)
             print (
                 solicitud, "- OBTIENE conexion:" ,  conexion,
@@ -22,18 +29,21 @@ class MonitorPoolConexiones:
             return conexion 
 
     def  liberar_conexion(self, solicitud, conexion):
+            # Sincroniza la devolución del recurso compartido.
             with  self.condicion:
 
-                self.en_uso.remove(conexion) #libera uno de los tres elementos, de manera ordenada 
+                self.en_uso.remove(conexion)
                 self.disponibles.append(conexion)
                 print(
                     solicitud, 
                     "LIBERA conexion:" ,  conexion,
                     "| Disponibles:", len(self.disponibles)
                 )
-                self.condicion.notify() #notifica a un hilo que está esperando que hay un recurso disponible
+                # Despierta a un hilo que espera una conexión disponible.
+                self.condicion.notify()
                 
     def mostrar_estado(self):
+         # Verifica el estado final de los recursos compartidos.
          with self.condicion:
               print("\n============ESTADOFINAL==============")
               print("conexiones disponibles:", self.disponibles)
@@ -46,7 +56,8 @@ class MonitorPoolConexiones:
 monitor = MonitorPoolConexiones()
 
 def consultar_factura(solicitud):
-    conexion = monitor.obtener_conexion(solicitud) #SOLICITUD 1
+    # Pide acceso a una conexión antes de iniciar la tarea.
+    conexion = monitor.obtener_conexion(solicitud)
 
     try:
         print(solicitud, "- Consultando factura ...", conexion)
@@ -55,8 +66,10 @@ def consultar_factura(solicitud):
         print(solicitud, "- Consultada terminada con exito.", conexion)
 
     finally: 
+        # Siempre libera la conexión, aunque ocurra un error.
         monitor.liberar_conexion(solicitud, conexion  )
 
+# Cada hilo representa una solicitud independiente.
 h1 = threading.Thread(target=consultar_factura, args=("Solicitud 1",))
 h2 = threading.Thread(target=consultar_factura, args=("Solicitud 2",))
 h3 = threading.Thread(target=consultar_factura, args=("Solicitud 3",))
@@ -64,6 +77,7 @@ h4 = threading.Thread(target=consultar_factura, args=("Solicitud 4",))
 h5 = threading.Thread(target=consultar_factura, args=("Solicitud 5",))
 h6 = threading.Thread(target=consultar_factura, args=("Solicitud 6",))
 
+# Ejecución paralela: los seis hilos compiten por tres conexiones.
 h1.start()
 h2.start()
 h3.start()

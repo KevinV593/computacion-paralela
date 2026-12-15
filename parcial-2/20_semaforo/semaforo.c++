@@ -11,9 +11,16 @@
 #include <semaphore>
 #include <mutex>
 
+// Permite que máximo dos hilos ejecuten a la vez.
 std::counting_semaphore<2> semaforo(2);
+
+// Evita que varios hilos escriban juntos en la consola.
 std::mutex consola;
 
+//  g++ -std=c++20 -pthread semaforo.c++ -o semaforo
+//  ./semaforo
+
+//  Ctrl+Shift+B
 struct Paciente {
     int id;
     double peso;
@@ -23,6 +30,7 @@ struct Paciente {
 };
 
 void calcularIMC(const std::vector<Paciente>& datos) {
+    // Espera hasta obtener un permiso del semáforo.
     semaforo.acquire();
 
     std::ostringstream salida;
@@ -41,6 +49,7 @@ void calcularIMC(const std::vector<Paciente>& datos) {
         std::lock_guard<std::mutex> bloqueo(consola);
         std::cout<<salida.str();
     }
+    // Libera el permiso para permitir ingresar a otro hilo.
     semaforo.release();
 }
 
@@ -110,6 +119,7 @@ void calcularDiferencia(const std::vector<Paciente>& datos) {
 }
 
 int main () {
+    // Abre el archivo CSV desde la carpeta del programa.
     std::ifstream archivo("pacientes.csv");
      if (!archivo.is_open()) {
         std::cout<<"Error: No se puede abrir pacientes.csv" << std::endl;
@@ -118,18 +128,23 @@ int main () {
 
     std::vector <Paciente> datos;
     std::string linea;
+    // Descarta los encabezados del CSV.
     std::getline(archivo, linea);
 
+    // Lee los datos de ocho pacientes.
     while (std::getline(archivo, linea) && datos.size() < 8) {
         std::stringstream ss (linea);
         std::string campo;
         Paciente p;
+        // ID
         std::getline(ss, campo, ',');
         p.id = std::stoi(campo);
         
+        // Campos que no se utilizan en este ejercicio.
         std::getline(ss, campo, ',');
         std::getline(ss, campo, ',');
         
+        // Peso, altura, cintura y cadera.
         std::getline(ss, campo, ',');
         p.peso = std::stod(campo);
 
@@ -146,13 +161,16 @@ int main () {
     }
     archivo.close();
 
+    // Verifica que existan suficientes pacientes.
     if(datos.size() < 8) {
         std::cout << "Se necesitan ocho pacientes\n";
         return 1;
     }
 
+    // Marca el inicio para medir el tiempo total.
     auto inicio = std::chrono::high_resolution_clock::now();
     
+    // Crea los cuatro hilos de ejecución.
     std::thread h1(calcularIMC, std::cref(datos));
     std::thread h2(calcularICC, std::cref(datos));
     std::thread h3(calcularBSA, std::cref(datos));

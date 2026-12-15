@@ -2,8 +2,13 @@ import csv
 import threading
 import time
 
+# Diccionario que guarda el inventario por ID de producto.
 inventario = {}
+
+# Evita que varios operadores modifiquen el inventario al mismo tiempo.
 mutex = threading.Lock()
+
+# Carga los datos del archivo CSV.
 with open("inventario.csv", "r", encoding="utf-8-sig") as archivo:
     lector = csv.DictReader(archivo)
     for fila in lector:
@@ -15,6 +20,8 @@ with open("inventario.csv", "r", encoding="utf-8-sig") as archivo:
            "cantidad": float(fila["cantidad"])
         }
 print("Inventario cargado correctamente.")
+
+# Muestra el inventario inicial.
 for id_producto, producto in inventario.items():
     print(
         "ID: ", id_producto,
@@ -25,6 +32,7 @@ for id_producto, producto in inventario.items():
     )
 
     def realizar_pedido(operador, id_producto, cantidad):
+        # Solo un operador puede procesar el pedido a la vez.
         with mutex:
             if id_producto not in inventario:
                 print(operador, "- PRODUCTO NO ENCONTRADO")
@@ -36,7 +44,7 @@ for id_producto, producto in inventario.items():
             print("Cantidad solicitada", cantidad)
             print("Stock antes: ", producto["cantidad"])
 
-            time.sleep(1)
+            time.sleep(1)  # Simula el tiempo de procesamiento.
             if cantidad < 0:
                 print("Cantidad solicitada es incorrecta.")
             elif producto ["cantidad"] >= cantidad:
@@ -49,7 +57,7 @@ for id_producto, producto in inventario.items():
                 print("STOCK INSUFICIENTE")
                 print("STOCK RESTANTE", producto["cantidad"])
 
-#EJECICIO 
+# Crea nueve operadores para tres grupos de productos.
 h1 = threading.Thread(target=realizar_pedido, args=("Operador 1", 2, 50))
 h2 = threading.Thread(target=realizar_pedido, args=("Operador 2", 2, 50))
 h3 = threading.Thread(target=realizar_pedido, args=("Operador 3", 2, 50))
@@ -62,6 +70,7 @@ h7 = threading.Thread(target=realizar_pedido, args=("Operador 7", 8, 15))
 h8 = threading.Thread(target=realizar_pedido, args=("Operador 8", 8, 15))
 h9 = threading.Thread(target=realizar_pedido, args=("Operador 9", 8, 15))
 
+# Inicia todos los operadores.
 h1.start()
 h2.start()
 h3.start()
@@ -72,6 +81,7 @@ h7.start()
 h8.start()
 h9.start()
 
+# Espera a que terminen todos los operadores.
 h1.join()
 h2.join()
 h3.join()
@@ -82,6 +92,7 @@ h7.join()
 h8.join()
 h9.join()
 
+# Muestra el inventario después de procesar los pedidos.
 print("INVENTARIO FINAL")
 for id_producto, producto in inventario.items():
     print(
