@@ -5,14 +5,12 @@ Ejecutar desde esta carpeta:
     streamlit run dashboard.py
 """
 
-from dataclasses import replace
-
 import matplotlib.pyplot as plt
 import pandas as pd
 import streamlit as st
 from matplotlib.patches import Patch
 
-from sistema_impresion import ESCENARIOS, Config, simular
+from sistema_impresion import ESCENARIOS, simular
 
 # Mismos colores que en la presentación: cian activo, naranja espera, rojo bloqueado.
 COLORES = {
@@ -51,41 +49,41 @@ with st.sidebar:
     ejecutar = st.button("▶ Ejecutar simulación", type="primary", use_container_width=True)
 
 if ejecutar:
-    cfg = replace(
-        Config(),
-        pedidos=int(pedidos),
-        hilos=int(hilos),
-        impresoras=int(impresoras),
-        t_region=float(t_region),
-        pct_aprobacion=pct_aprobacion / 100,
-    )
     with st.spinner("Simulando..."):
-        st.session_state["resultado"] = simular(cfg)
+        st.session_state["resultado"] = simular(
+            hilos=int(hilos),
+            impresoras=int(impresoras),
+            pedidos=int(pedidos),
+            t_region=float(t_region),
+            pct_aprobacion=pct_aprobacion / 100,
+            verbose=False,
+        )
+        st.session_state["config"] = (int(pedidos), int(hilos), int(impresoras))
 
 resultado = st.session_state.get("resultado")
 
 if resultado is None:
     st.info("Elige un escenario y pulsa **Ejecutar simulación**.")
 else:
-    cfg = resultado["cfg"]
+    num_pedidos, num_hilos, num_impresoras = st.session_state["config"]
 
     c1, c2, c3, c4, c5 = st.columns(5)
-    c1.metric("Pedidos", cfg.pedidos)
-    c2.metric("Trabajadores", cfg.hilos)
-    c3.metric("Impresoras", cfg.impresoras)
+    c1.metric("Pedidos", num_pedidos)
+    c2.metric("Trabajadores", num_hilos)
+    c3.metric("Impresoras", num_impresoras)
     c4.metric("Tiempo total", f"{resultado['tiempo']:.2f} s")
     c5.metric("Bloqueados (prom.)", f"{resultado['bloqueados']:.1f}")
 
     st.subheader("Trabajadores activos y bloqueados")
-    fig, ax = plt.subplots(figsize=(11, 0.6 * cfg.hilos + 1.5))
+    fig, ax = plt.subplots(figsize=(11, 0.6 * num_hilos + 1.5))
     for hilo, estado, inicio, fin in resultado["segmentos"]:
         y = int(hilo[1:]) - 1
         ax.broken_barh(
             [(inicio, fin - inicio)], (y - 0.4, 0.8),
             facecolors=COLORES.get(estado, "#cbd5e1"),
         )
-    ax.set_yticks(range(cfg.hilos))
-    ax.set_yticklabels([f"T{i + 1}" for i in range(cfg.hilos)])
+    ax.set_yticks(range(num_hilos))
+    ax.set_yticklabels([f"T{i + 1}" for i in range(num_hilos)])
     ax.invert_yaxis()
     ax.set_xlabel("Tiempo (s)")
     ax.set_xlim(0, resultado["tiempo"])
@@ -102,5 +100,5 @@ else:
 
     st.caption(
         f"Utilización de impresoras: {resultado['utilizacion']:.0%}. "
-        "Impresión simulada con time.sleep(); una ejecución, no la mediana de cinco."
+        "Impresión simulada con time.sleep(); una sola ejecución."
     )
