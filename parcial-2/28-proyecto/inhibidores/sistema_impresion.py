@@ -2,307 +2,205 @@
 Centro de impresión concurrente: inhibidores del paralelismo.
 
 Uso:
-    python sistema_impresion.py                 # una ejecución (E3) con resumen
-    python sistema_impresion.py --experimentos  # E1..E5 y barridos (mediana de 5)
+    python sistema_impresion.py          # escenario E3, con un print por evento
+    python sistema_impresion.py --todos  # E1 a E5, solo el resumen
 """
 
-import argparse
+import sys
 import threading
 import time
 from collections import deque
-from dataclasses import dataclass, field, replace
 
-# Estados que se registran en la traza de cada hilo.
-IMPRIMIENDO = "Imprimiendo"
-ESPERA_IMPRESORA = "Espera impresora"      # I2: recursos limitados
-ESPERA_APROBACION = "Espera aprobación"    # I1: dependencia
-ESPERA_EXCLUSION = "Espera exclusión"      # I3: el Lock está ocupado
-REGION_CRITICA = "Región crítica"          # I3: trabajo dentro del Lock
-ESPERA_SECUENCIAL = "Espera secuencial"    # I4: cola vacía, registro secuencial
-
-# Qué inhibidor corresponde a cada espera.
-INHIBIDOR_DE_ESPERA = {
-    ESPERA_APROBACION: "dependencia",
-    ESPERA_IMPRESORA: "recursos",
-    ESPERA_EXCLUSION: "exclusion",
-    ESPERA_SECUENCIAL: "secuencial",
-}
-
-# Escenarios del experimento: (hilos, impresoras).
+# Escenarios: nombre -> (trabajadores, impresoras)
 ESCENARIOS = {
-    "E1": (1, 1),  # línea base: tiempo secuencial
-    "E2": (4, 4),  # sin escasez de impresoras
-    "E3": (4, 2),  # la mitad de impresoras
+    "E1": (1, 1),  # línea base, secuencial
+    "E2": (4, 4),  # hay impresora para cada trabajador
+    "E3": (4, 2),  # hay la mitad de impresoras
     "E4": (4, 1),  # una sola impresora
-    "E5": (8, 2),  # el doble de hilos que E3
+    "E5": (8, 2),  # el doble de trabajadores que E3
 }
 
 
-@dataclass
-class Config:
-    pedidos: int = 16
-    hilos: int = 4
-    impresoras: int = 2
-    t_impresion: float = 0.20   # I2: impresión simulada (espera de E/S)
-    t_region: float = 0.02      # I3: duración de la región crítica
-    t_informe: float = 0.10     # I4: consolidación final
-    t_aprobacion: float = 0.25  # I1: revisión del supervisor por pedido
-    t_registro: float = 0.01    # I4: registro secuencial en el monitor
-    pct_aprobacion: float = 0.25
-
-
-@dataclass
-class Pedido:
-    id: int
-    hojas: int = 10
-    tinta_ml: int = 5
-    requiere_aprobacion: bool = False
-    aprobado: threading.Event = field(default_factory=threading.Event)
-
-
-class MonitorPedidos:
-    """Cola de pedidos protegida por un Condition (monitor)."""
-
-    def __init__(self):
+class Centro:
+    def __init__(self, impresoras, especiales, t_region, verbose):
         self.cola = deque()
-        self.cerrado = False
-        self.condicion = threading.Condition()
+        self.cerrada = False
+        self.cond = threading.Condition()           # monitor de la cola
+        self.impresoras = threading.Semaphore(impresoras)
+        self.total_impresoras = impresoras
+        self.ocupadas = 0
+        self.inventario = threading.Lock()          # protege el papel
+        self.papel = 1000
+        self.t_region = t_region
+        self.aprobacion = {p: threading.Event() for p in especiales}
+        self.datos = threading.Lock()               # protege los contadores
+        self.hechos = 0
+        self.verbose = verbose
+        self.lock_print = threading.Lock()
+        self.t0 = time.perf_counter()
+        self.segmentos = []                         # (quien, estado, inicio, fin)
 
+    def log(self, quien, texto):
+        if self.verbose:
+            with self.lock_print:
+                t = time.perf_counter() - self.t0
+                print(f"{t:6.2f}s  {quien:<10} {texto}")
+
+    def tramo(self, quien, estado, inicio):
+        fin = time.perf_counter()
+        self.segmentos.append((quien, estado, inicio - self.t0, fin - self.t0))
+
+    # Monitor de la cola de pedidos
     def agregar(self, pedido):
-        with self.condicion:
+        with self.cond:
             self.cola.append(pedido)
-            # Despierta a un trabajador que esté esperando.
-            self.condicion.notify()
-
-    def tomar(self):
-        with self.condicion:
-            # while y no if: al despertar hay que volver a comprobar la condición.
-            while not (self.cola or self.cerrado):
-                # wait() libera el lock mientras el hilo duerme.
-                self.condicion.wait()
-            if self.cola:
-                return self.cola.popleft()
-            return None  # cola vacía y cerrada: no hay más trabajo
+            self.cond.notify()
 
     def cerrar(self):
-        with self.condicion:
-            self.cerrado = True
-            self.condicion.notify_all()
+        with self.cond:
+            self.cerrada = True
+            self.cond.notify_all()
+
+    def tomar(self):
+        with self.cond:
+            while not self.cola and not self.cerrada:
+                self.cond.wait()
+            return self.cola.popleft() if self.cola else None
+
+    # Trabajador: toma pedidos hasta que la cola se cierra
+    def trabajador(self, nombre):
+        while True:
+            t = time.perf_counter()
+            pedido = self.tomar()
+            self.tramo(nombre, "Espera secuencial", t)
+            if pedido is None:
+                self.log(nombre, "ya no hay pedidos, termina")
+                return
+            self.log(nombre, f"toma el pedido {pedido}")
+
+            # Dependencia: un pedido especial espera la aprobación.
+            if pedido in self.aprobacion:
+                t = time.perf_counter()
+                self.log(nombre, f"pedido {pedido} espera aprobación")
+                self.aprobacion[pedido].wait()
+                self.tramo(nombre, "Espera aprobación", t)
+
+            # Recursos limitados: pedir una impresora.
+            t = time.perf_counter()
+            self.log(nombre, "pide una impresora")
+            with self.impresoras:
+                self.tramo(nombre, "Espera impresora", t)
+                with self.datos:
+                    self.ocupadas += 1
+                    libres = self.total_impresoras - self.ocupadas
+                self.log(nombre, f"tiene impresora (libres: {libres})")
+
+                # Exclusión mutua: descontar el papel de a uno.
+                t = time.perf_counter()
+                with self.inventario:
+                    self.tramo(nombre, "Espera exclusión", t)
+                    inicio = time.perf_counter()
+                    papel = self.papel
+                    time.sleep(self.t_region)
+                    self.papel = papel - 10
+                    self.tramo(nombre, "Región crítica", inicio)
+                    self.log(nombre, f"descuenta 10 hojas, quedan {self.papel}")
+
+                # Imprimir (espera simulada de entrada/salida).
+                inicio = time.perf_counter()
+                self.log(nombre, f"imprime el pedido {pedido}")
+                time.sleep(0.20)
+                self.tramo(nombre, "Imprimiendo", inicio)
+                with self.datos:
+                    self.ocupadas -= 1
+
+            with self.datos:
+                self.hechos += 1
+            self.log(nombre, f"pedido {pedido} terminado")
+
+    # Supervisor: aprueba los pedidos especiales uno por uno
+    def supervisor(self):
+        for pedido in self.aprobacion:
+            time.sleep(0.25)
+            self.log("Supervisor", f"aprueba el pedido {pedido}")
+            self.aprobacion[pedido].set()
 
 
-class Inventario:
-    """Papel y tinta compartidos. La región crítica está protegida por un Lock."""
+def simular(hilos=4, impresoras=2, pedidos=16, t_region=0.02,
+            pct_aprobacion=0.25, verbose=True):
+    # Pedido especial si cae en la fracción pct_aprobacion (repartidos).
+    especiales = [
+        p for p in range(1, pedidos + 1)
+        if int(p * pct_aprobacion) > int((p - 1) * pct_aprobacion)
+    ]
+    centro = Centro(impresoras, especiales, t_region, verbose)
 
-    def __init__(self, papel, tinta, t_region):
-        self.papel = papel
-        self.tinta = tinta
-        self.t_region = t_region
-        self.lock = threading.Lock()
+    trabajadores = [
+        threading.Thread(target=centro.trabajador, args=(f"T{i + 1}",))
+        for i in range(hilos)
+    ]
+    supervisor = threading.Thread(target=centro.supervisor)
 
-    def descontar(self, pedido, traza, hilo):
-        t0 = time.perf_counter()
-        with self.lock:  # I3: solo un hilo a la vez
-            traza.registrar(hilo, ESPERA_EXCLUSION, t0)
-            inicio = time.perf_counter()
-            papel = self.papel                    # leer
-            time.sleep(self.t_region)             # duración de la región crítica
-            self.papel = papel - pedido.hojas     # escribir
-            self.tinta -= pedido.tinta_ml
-            traza.registrar(hilo, REGION_CRITICA, inicio)
+    for t in trabajadores:
+        t.start()
+    supervisor.start()
 
+    # El hilo principal registra los pedidos uno a uno.
+    for p in range(1, pedidos + 1):
+        time.sleep(0.01)
+        centro.log("Principal", f"registra el pedido {p}")
+        centro.agregar(p)
+    centro.cerrar()
 
-class Traza:
-    """Guarda el estado de cada hilo con tiempos relativos al inicio."""
+    for t in trabajadores:
+        t.join()
+    supervisor.join()
 
-    def __init__(self, t0):
-        self.t0 = t0
-        self.segmentos = []  # (hilo, estado, inicio, fin) en segundos
-        self._lock = threading.Lock()
+    time.sleep(0.10)
+    centro.log("Principal", "informe final listo")
+    tiempo = time.perf_counter() - centro.t0
 
-    def registrar(self, hilo, estado, inicio):
-        # El tramo termina en este instante.
-        fin = time.perf_counter()
-        with self._lock:
-            self.segmentos.append((hilo, estado, inicio - self.t0, fin - self.t0))
+    assert centro.hechos == pedidos, "faltan pedidos por imprimir"
+    assert centro.papel == 1000 - 10 * pedidos, "el inventario no cuadra"
 
-
-class Contexto:
-    """Recursos compartidos de una ejecución."""
-
-    def __init__(self, cfg, t0):
-        self.cfg = cfg
-        self.monitor = MonitorPedidos()
-        self.impresoras = threading.Semaphore(cfg.impresoras)  # I2: k permisos
-        self.inventario = Inventario(papel=1000, tinta=1000, t_region=cfg.t_region)
-        self.traza = Traza(t0)
-        self.impresos = 0
-        self._lock = threading.Lock()
-
-    def pedido_impreso(self):
-        with self._lock:
-            self.impresos += 1
-
-
-def atender(ctx, hilo):
-    """Ciclo de un trabajador: toma pedidos hasta que el monitor se cierra."""
-    cfg, traza = ctx.cfg, ctx.traza
-    while True:
-        t0 = time.perf_counter()
-        pedido = ctx.monitor.tomar()
-        traza.registrar(hilo, ESPERA_SECUENCIAL, t0)
-        if pedido is None:
-            return
-
-        # I1: el pedido especial espera la aprobación del supervisor.
-        if pedido.requiere_aprobacion:
-            t0 = time.perf_counter()
-            pedido.aprobado.wait()
-            traza.registrar(hilo, ESPERA_APROBACION, t0)
-
-        # I2: pedir una impresora. Primero la impresora, después el inventario:
-        # siempre el mismo orden, así no hay interbloqueo (deadlock).
-        t0 = time.perf_counter()
-        with ctx.impresoras:
-            traza.registrar(hilo, ESPERA_IMPRESORA, t0)
-
-            # I3: región crítica del inventario.
-            ctx.inventario.descontar(pedido, traza, hilo)
-
-            # Imprimir: espera de E/S simulada con time.sleep.
-            inicio = time.perf_counter()
-            time.sleep(cfg.t_impresion)
-            traza.registrar(hilo, IMPRIMIENDO, inicio)
-
-        ctx.pedido_impreso()
-
-
-def supervisor(ctx, pedidos):
-    """Aprueba los pedidos especiales uno por uno."""
-    for pedido in pedidos:
-        if pedido.requiere_aprobacion:
-            time.sleep(ctx.cfg.t_aprobacion)  # revisión manual
-            pedido.aprobado.set()             # libera al trabajador en wait()
-
-
-def crear_pedidos(cfg):
-    pedidos = []
-    for i in range(cfg.pedidos):
-        # Reparte los pedidos especiales a lo largo de la lista.
-        especial = int((i + 1) * cfg.pct_aprobacion) > int(i * cfg.pct_aprobacion)
-        pedidos.append(Pedido(id=i + 1, requiere_aprobacion=especial))
-    return pedidos
-
-
-def resumen(cfg, tiempo, traza):
-    esperas = {"dependencia": 0.0, "recursos": 0.0, "exclusion": 0.0, "secuencial": 0.0}
-    impresion = 0.0
-    for _, estado, inicio, fin in traza.segmentos:
-        duracion = fin - inicio
-        if estado == IMPRIMIENDO:
-            impresion += duracion
-        elif estado in INHIBIDOR_DE_ESPERA:
-            esperas[INHIBIDOR_DE_ESPERA[estado]] += duracion
+    # Tiempo de espera por estado y uso de impresoras, para el resumen.
+    esperas = {}
+    imprimiendo = 0.0
+    for _, estado, inicio, fin in centro.segmentos:
+        if estado.startswith("Espera"):
+            esperas[estado] = esperas.get(estado, 0.0) + (fin - inicio)
+        elif estado == "Imprimiendo":
+            imprimiendo += fin - inicio
 
     return {
         "tiempo": tiempo,
         "esperas": esperas,
-        # Promedio de hilos en espera durante toda la ejecución.
         "bloqueados": sum(esperas.values()) / tiempo,
-        # Fracción del tiempo que las impresoras están imprimiendo.
-        "utilizacion": impresion / (cfg.impresoras * tiempo),
-        "segmentos": traza.segmentos,
-        "cfg": cfg,
+        "utilizacion": imprimiendo / (impresoras * tiempo),
+        "segmentos": centro.segmentos,
     }
 
 
-def simular(cfg):
-    t0 = time.perf_counter()
-    ctx = Contexto(cfg, t0)
-    pedidos = crear_pedidos(cfg)
-
-    trabajadores = [
-        threading.Thread(target=atender, args=(ctx, f"T{i + 1}"), name=f"T{i + 1}")
-        for i in range(cfg.hilos)
-    ]
-    sup = threading.Thread(target=supervisor, args=(ctx, pedidos), name="Supervisor")
-
-    for h in trabajadores:
-        h.start()
-    sup.start()
-
-    # I4: el registro de pedidos es secuencial, lo hace el hilo principal.
-    for pedido in pedidos:
-        time.sleep(cfg.t_registro)
-        ctx.monitor.agregar(pedido)
-    ctx.monitor.cerrar()
-
-    # I4: join() espera a todos antes de consolidar.
-    for h in trabajadores:
-        h.join()
-    sup.join()
-
-    time.sleep(cfg.t_informe)  # consolidación del informe
-    tiempo = time.perf_counter() - t0
-
-    # Verificación: todos los pedidos impresos y el inventario cuadra.
-    assert ctx.impresos == cfg.pedidos, "faltan pedidos por imprimir"
-    assert ctx.inventario.papel == 1000 - sum(p.hojas for p in pedidos)
-    assert ctx.inventario.tinta == 1000 - sum(p.tinta_ml for p in pedidos)
-
-    return resumen(cfg, tiempo, ctx.traza)
-
-
-def mediana(cfg, repeticiones=5):
-    """Ejecuta varias veces y devuelve la ejecución de tiempo mediano."""
-    corridas = sorted((simular(cfg) for _ in range(repeticiones)), key=lambda r: r["tiempo"])
-    return corridas[repeticiones // 2]
-
-
-def experimentos():
-    base = Config()
-    resultados = {}
-    for nombre, (hilos, impresoras) in ESCENARIOS.items():
-        resultados[nombre] = mediana(replace(base, hilos=hilos, impresoras=impresoras))
-
-    t_secuencial = resultados["E1"]["tiempo"]
-    print(f"{'Esc.':<6}{'Hilos':>6}{'Impr.':>7}{'Tiempo':>9}{'Speedup':>9}{'Efic.':>8}{'Bloq.':>7}{'Util.':>7}")
-    for nombre, r in resultados.items():
-        cfg = r["cfg"]
-        speedup = t_secuencial / r["tiempo"]
-        eficiencia = speedup / cfg.hilos
-        print(
-            f"{nombre:<6}{cfg.hilos:>6}{cfg.impresoras:>7}{r['tiempo']:>8.2f}s"
-            f"{speedup:>9.2f}{eficiencia:>8.0%}{r['bloqueados']:>7.1f}{r['utilizacion']:>7.0%}"
-        )
-
-    e2 = replace(base, hilos=4, impresoras=4)
-    print("\nBarrido: duración de la región crítica (sobre E2)")
-    for t in (0.02, 0.08, 0.15):
-        r = mediana(replace(e2, t_region=t))
-        print(f"  {t:.2f} s -> {r['tiempo']:.2f} s")
-
-    print("\nBarrido: pedidos con aprobación (sobre E2)")
-    for pct in (0.0, 0.25, 0.5):
-        r = mediana(replace(e2, pct_aprobacion=pct))
-        print(f"  {pct:.0%} -> {r['tiempo']:.2f} s")
-
-
-def main():
-    parser = argparse.ArgumentParser(description="Centro de impresión concurrente")
-    parser.add_argument("--experimentos", action="store_true", help="ejecutar E1..E5 y barridos")
-    args = parser.parse_args()
-
-    if args.experimentos:
-        experimentos()
-        return
-
-    r = simular(Config(hilos=4, impresoras=2))  # E3
-    print(f"Tiempo total: {r['tiempo']:.2f} s")
-    for nombre, valor in r["esperas"].items():
-        print(f"  Espera por {nombre}: {valor:.2f} s·hilo")
-    print(f"Trabajadores bloqueados (prom.): {r['bloqueados']:.2f}")
-    print(f"Utilización de impresoras: {r['utilizacion']:.0%}")
+def principal():
+    if "--todos" in sys.argv:
+        tiempo_secuencial = None
+        for nombre, (hilos, impresoras) in ESCENARIOS.items():
+            r = simular(hilos=hilos, impresoras=impresoras, verbose=False)
+            if tiempo_secuencial is None:
+                tiempo_secuencial = r["tiempo"]  # E1 es la base
+            speedup = tiempo_secuencial / r["tiempo"]
+            print(
+                f"{nombre}: {hilos} trabajadores, {impresoras} impresoras -> "
+                f"{r['tiempo']:.2f} s, speedup {speedup:.2f}, eficiencia {speedup / hilos:.0%}"
+            )
+    else:
+        r = simular(hilos=4, impresoras=2)  # E3
+        print(f"\nTiempo total: {r['tiempo']:.2f} s")
+        for estado, valor in r["esperas"].items():
+            print(f"  {estado}: {valor:.2f} s·hilo")
+        print(f"Trabajadores bloqueados (prom.): {r['bloqueados']:.2f}")
+        print(f"Utilización de impresoras: {r['utilizacion']:.0%}")
 
 
 if __name__ == "__main__":
-    main()
+    principal()
